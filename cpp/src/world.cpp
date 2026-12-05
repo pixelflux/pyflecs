@@ -224,6 +224,27 @@ void world::delete_with(ecs_id_t eid) {
 }
 
 void world::remove_all(ecs_id_t eid) {
+    // ecs_remove_all walks tables, so it misses DontFragment (sparse) ids, which live outside the tables: find their
+    // holders with a query and remove the id from each.
+    if (!ECS_IS_PAIR(eid) && ecs_is_alive(raw(), eid) && ecs_has_id(raw(), eid, EcsDontFragment)) {
+        ecs_query_desc_t desc{};
+        desc.terms[0].id = eid;
+        desc.cache_kind = EcsQueryCacheNone;
+        ecs_query_t* q = ecs_query_init(raw(), &desc);
+        if (q == nullptr) {
+            throw std::runtime_error("remove_all: could not query the holders of a DontFragment id.");
+        }
+        std::vector<ecs_entity_t> holders;
+        ecs_iter_t it = ecs_query_iter(raw(), q);
+        while (ecs_query_next(&it)) {
+            holders.insert(holders.end(), it.entities, it.entities + it.count);
+        }
+        ecs_query_fini(q);
+        for (ecs_entity_t e : holders) {
+            ecs_remove_id(raw(), e, eid);
+        }
+        return;
+    }
     ecs_remove_all(raw(), eid);
 }
 

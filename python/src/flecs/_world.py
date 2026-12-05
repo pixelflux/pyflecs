@@ -20,6 +20,7 @@ from ._query import (
     Term,
 )
 from ._types import ShapeLike
+from ._view import guard_of
 
 
 class World:
@@ -430,7 +431,7 @@ class World:
         raw = self._ptr.get(comp.ptr)
         if raw is None:
             return None
-        return comp.create_view(raw)[0]
+        return comp.create_view(raw, guard_of(self._ptr))[0]
 
     def has(self, component: Union[str, Component, Entity]) -> bool:
         if isinstance(component, str):

@@ -1,11 +1,14 @@
 """
 Provides access to the flecs component.
 """
+from typing import Optional
+
 import numpy as np
 from numpy.typing import DTypeLike
 
 from ._entity import Entity
 from ._types import ShapeLike
+from ._view import ComponentView, Guard
 
 
 class Component(Entity):
@@ -41,13 +44,17 @@ class Component(Entity):
     def nbytes(self) -> int:
         return self._nbytes
 
-    def create_view(self, buffer: np.ndarray) -> np.ndarray:
+    def create_view(self, buffer: np.ndarray, guard: Optional[Guard] = None) -> np.ndarray:
         """
         Creates a zero-copy view into the raw uint8 buffer matching the
         component's dtype and shape.
 
         Args:
             buffer: A 1-D uint8 numpy array of raw component bytes.
+            guard: ``(generation function, generation)`` when ``buffer`` points into
+                flecs storage: the result is then a ``ComponentView`` that raises
+                once the world's structure changed.  ``None`` for owned buffers
+                (``bulk_get`` results).
 
         Returns:
             A numpy array view with shape (num_elem, *self._shape) and
@@ -57,4 +64,4 @@ class Component(Entity):
             return np.empty((0, *self._shape), dtype=self._dtype)
         num_elem = buffer.nbytes // self._nbytes
         new_shape = (num_elem, *self._shape)
-        return buffer.view(self._dtype).reshape(new_shape)
+        return ComponentView.wrap(buffer.view(self._dtype).reshape(new_shape), guard)

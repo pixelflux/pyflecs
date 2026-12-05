@@ -175,6 +175,14 @@ py::object wrap_iter_field_at(pyflecs::iter* it, int8_t idx, int32_t row)
         it->field_size(idx), reinterpret_cast<const uint8_t*>(ptr), dummy);
 }
 
+// Flecs aborts the process on a dead or invalid entity id; raise a Python error instead.
+static void require_alive(ecs_world_t* raw, ecs_entity_t e, const char* op)
+{
+    if (e == 0 || !ecs_is_alive(raw, e)) {
+        throw std::runtime_error(std::string(op) + ": entity " + std::to_string(e) + " is not alive.");
+    }
+}
+
 void wrap_world_bulk_delete(
     world* w,
     py::array_t<uint64_t, py::array::c_style | py::array::forcecast> ids)
@@ -182,6 +190,7 @@ void wrap_world_bulk_delete(
     auto buf = ids.unchecked<1>();
     ecs_world_t* raw = w->raw();
     for (py::ssize_t i = 0; i < buf.shape(0); ++i) {
+        require_alive(raw, static_cast<ecs_entity_t>(buf(i)), "bulk_delete");
         ecs_delete(raw, static_cast<ecs_entity_t>(buf(i)));
     }
     check_py_error();
@@ -195,6 +204,7 @@ void wrap_world_bulk_add(
     auto buf = ids.unchecked<1>();
     ecs_world_t* raw = w->raw();
     for (py::ssize_t i = 0; i < buf.shape(0); ++i) {
+        require_alive(raw, static_cast<ecs_entity_t>(buf(i)), "bulk_add");
         ecs_add_id(raw, static_cast<ecs_entity_t>(buf(i)), comp_id);
     }
     check_py_error();
@@ -208,6 +218,7 @@ void wrap_world_bulk_remove(
     auto buf = ids.unchecked<1>();
     ecs_world_t* raw = w->raw();
     for (py::ssize_t i = 0; i < buf.shape(0); ++i) {
+        require_alive(raw, static_cast<ecs_entity_t>(buf(i)), "bulk_remove");
         ecs_remove_id(raw, static_cast<ecs_entity_t>(buf(i)), comp_id);
     }
     check_py_error();
@@ -224,7 +235,8 @@ py::array_t<bool> wrap_world_bulk_has(
     bool* dst = out.mutable_data();
     ecs_world_t* raw = w->raw();
     for (py::ssize_t i = 0; i < n; ++i) {
-        dst[i] = ecs_has_id(raw, static_cast<ecs_entity_t>(buf(i)), comp_id);
+        ecs_entity_t e = static_cast<ecs_entity_t>(buf(i));
+        dst[i] = e != 0 && ecs_is_alive(raw, e) && ecs_has_id(raw, e, comp_id);
     }
     return out;
 }
@@ -245,6 +257,7 @@ void wrap_world_bulk_set(
     ecs_world_t* raw = w->raw();
     ecs_entity_t cid = c->raw();
     for (py::ssize_t i = 0; i < n; ++i) {
+        require_alive(raw, static_cast<ecs_entity_t>(buf(i)), "bulk_set");
         ecs_set_id(
             raw,
             static_cast<ecs_entity_t>(buf(i)),
@@ -268,6 +281,7 @@ py::array_t<uint8_t> wrap_world_bulk_get(
     ecs_world_t* raw = w->raw();
     ecs_entity_t cid = c->raw();
     for (py::ssize_t i = 0; i < n; ++i) {
+        require_alive(raw, static_cast<ecs_entity_t>(buf(i)), "bulk_get");
         const void* ptr = ecs_get_id(raw, static_cast<ecs_entity_t>(buf(i)), cid);
         if (ptr == nullptr) {
             throw std::runtime_error("Entity in bulk_get does not have the requested component.");
@@ -538,6 +552,7 @@ PYBIND11_MODULE(_flecs, m) {
         .def("has_id", &pyflecs::table::has_id)
         .def("get_column_index", &pyflecs::table::get_column_index)
         .def("column", &wrap_table_column, py::return_value_policy::reference)
+        .def("generation", [](const pyflecs::table& t) { return pyflecs::generation_of(t.world_raw()); })
         .def("str", &pyflecs::table::str)
         ;
 
@@ -561,6 +576,7 @@ PYBIND11_MODULE(_flecs, m) {
         .def("has_id", &entity::has_id)
         .def("raw", &entity::raw)
         .def("size", &entity::size)
+        .def("generation", [](const entity& e) { return pyflecs::generation_of(e.world()); })
 
         // Pairs
         .def("add_pair", [](entity& e, const entity& f, const entity& s) { e.add_pair(f, s); check_py_error(); })
@@ -625,6 +641,7 @@ PYBIND11_MODULE(_flecs, m) {
         .def("event_id", &iter::event_id)
         .def("system", &iter::system)
         .def("table", &iter::table)
+        .def("generation", [](const pyflecs::iter& it) { return pyflecs::generation_of(it.world_raw()); })
         ;
 
     py::class_<bulk_entity_builder>(m, "bulk_entity_builder")
@@ -680,6 +697,7 @@ PYBIND11_MODULE(_flecs, m) {
         .def("children", &world::children)
         .def("set", &wrap_world_set)
         .def("get", &wrap_world_get, py::return_value_policy::reference)
+        .def("generation", [](const world& w) { return pyflecs::generation_of(w.raw()); })
 
         // Staging / Readonly / Deferred execution
         .def("readonly_begin", &world::readonly_begin, py::arg("multi_threaded") = false)

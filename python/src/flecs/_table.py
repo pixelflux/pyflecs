@@ -5,6 +5,7 @@ from typing import Optional, Union, TYPE_CHECKING
 import numpy as np
 
 from ._entity import Entity, Pair, Type
+from ._view import guard_of
 
 if TYPE_CHECKING:
     from ._component import Component
@@ -51,7 +52,7 @@ class Table:
         raw = self._ptr.column(component.ptr)
         if raw is None:
             return None
-        return component.create_view(raw)
+        return component.create_view(raw, guard_of(self._ptr))
 
     def __str__(self) -> str:
         return self._ptr.str()

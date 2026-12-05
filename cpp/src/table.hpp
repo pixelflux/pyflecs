@@ -80,6 +80,10 @@ namespace pyflecs {
             return mpRaw;
         }
 
+        ecs_world_t* world_raw() const {
+            return mpWorld;
+        }
+
     private:
         ecs_world_t* mpWorld;
         ecs_table_t* mpRaw;

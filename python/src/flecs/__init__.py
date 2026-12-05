@@ -16,6 +16,7 @@ from ._query import (
     Traverse,
 )
 from ._table import Table
+from ._view import ComponentView, StaleViewError
 from ._world import World
 
 FLECS_VERSION = (
@@ -32,6 +33,8 @@ __all__ = [
     "Pair",
     "Type",
     "Table",
+    "ComponentView",
+    "StaleViewError",
     "BulkEntityBuilder",
     "Term",
     "Iter",

@@ -4,6 +4,8 @@ Provides access to the flecs entity, type, pair, and bulk entity builder.
 from typing import TYPE_CHECKING, Optional, List, Union
 import numpy as np
 
+from ._view import guard_of
+
 if TYPE_CHECKING:
     from ._component import Component
 
@@ -125,7 +127,7 @@ class Entity:
         raw = self._ptr.ensure(component.ptr)
         if raw is None:
             return None
-        return component.create_view(raw)[0]
+        return component.create_view(raw, guard_of(self._ptr))[0]
 
     def modified(self, component: 'Entity') -> 'Entity':
         self._ptr.modified(component.ptr)
@@ -135,7 +137,7 @@ class Entity:
         raw = self._ptr.get(component.ptr)
         if raw is None:
             return None
-        return component.create_view(raw)[0]
+        return component.create_view(raw, guard_of(self._ptr))[0]
 
     def remove(self, component: Union['Entity', 'Pair']) -> 'Entity':
         if isinstance(component, Pair):
@@ -183,7 +185,7 @@ class Entity:
             return None
         comp = first if first.is_component else second
         if comp.is_component:
-            return comp.create_view(raw)[0]
+            return comp.create_view(raw, guard_of(self._ptr))[0]
         return raw
 
     def has_pair(self, first: 'Entity', second: 'Entity') -> bool:

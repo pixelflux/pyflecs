@@ -11,6 +11,7 @@ import flecs._flecs as _flecs
 from ._component import Component
 from ._entity import Entity, Pair
 from ._table import Table
+from ._view import guard_of
 
 if TYPE_CHECKING:
     from ._world import World
@@ -210,43 +211,54 @@ class Iter:
         ptr,
         world: 'World',
         components: Optional[List[ComponentEntry]] = None,
+        owner=None,
     ):
         self._ptr = ptr
         self._world = world
+        # the query the iterator runs on: kept alive while iterating (a temporary Query would otherwise be finalized
+        # by the garbage collector and the iterator would silently yield nothing)
+        self._owner = owner
         self._components: Optional[List[ComponentEntry]] = components
         self._component_dict: Optional[Dict[str, ComponentEntry]] = None
+        self._by_field: Optional[Dict[int, ComponentEntry]] = None
         if components is not None:
-            self._component_dict = {}
-            for val in components:
-                if hasattr(val.component, 'name') and val.component.name:
-                    self._component_dict.setdefault(val.component.name, val)
+            self._index(components)
+
+    def _index(self, components: List[ComponentEntry]):
+        self._component_dict, self._by_field = {}, {}
+        for val in components:
+            self._by_field.setdefault(val.index, val)
+            if hasattr(val.component, 'name') and val.component.name:
+                self._component_dict.setdefault(val.component.name, val)
 
     def _ensure_dynamic_fields(self):
         if self._components is not None:
             return
         comps: List[ComponentEntry] = []
-        comp_dict: Dict[str, ComponentEntry] = {}
         for idx in range(self._ptr.field_count()):
             fid = self._ptr.field_id(idx)
-            comp = _resolve_component(self._world, fid)
-            entry = ComponentEntry(component=comp, index=idx)
-            comps.append(entry)
-            if comp is not None and hasattr(comp, 'name') and comp.name:
-                comp_dict.setdefault(comp.name, entry)
+            comps.append(ComponentEntry(component=_resolve_component(self._world, fid), index=idx))
         self._components = comps
-        self._component_dict = comp_dict
+        self._index(comps)
+
+    def _entry(self, item: Union[int, str, Component]) -> ComponentEntry:
+        """Field entry by flecs field index (int), component or component name."""
+        self._ensure_dynamic_fields()
+        if isinstance(item, int):
+            entry = self._by_field.get(item)
+            if entry is None:
+                if 0 <= item < self._ptr.field_count():
+                    raise KeyError(f"field {item} is a tag or a pair of tags: it has no data")
+                raise IndexError(f"field index {item} out of range ({self._ptr.field_count()} fields)")
+            return entry
+        name = item.name if isinstance(item, Component) else item
+        return self._component_dict[name]
 
     def _resolve_field_index(self, item: Union[int, str, Component]) -> int:
+        """Integers are flecs field indices (the term order of the query, tags included)."""
         if isinstance(item, int):
-            if self._components is not None and 0 <= item < len(self._components):
-                return self._components[item].index
             return item
-        self._ensure_dynamic_fields()
-        if isinstance(item, Component):
-            name = item.name
-        else:
-            name = item
-        return self._component_dict[name].index
+        return self._entry(item).index
 
     def __contains__(self, item) -> bool:
         self._ensure_dynamic_fields()
@@ -286,17 +298,12 @@ class Iter:
         return self
 
     def __getitem__(self, item: Union[int, str, Component]) -> np.ndarray:
-        self._ensure_dynamic_fields()
-        if isinstance(item, int):
-            info = self._components[item]
-        elif isinstance(item, Component):
-            info = self._component_dict[item.name]
-        else:
-            info = self._component_dict[item]
-
+        """Zero-copy view of a field in the current table: by flecs field index (int, the query's term order with
+        tags counted), component or name.  The view raises ``StaleViewError`` once the world's structure changes."""
+        info = self._entry(item)
         data = self._ptr.data(info.index)
         if isinstance(info.component, Component):
-            return info.component.create_view(data)
+            return info.component.create_view(data, guard_of(self._world.ptr))
         return data
 
     def is_set(self, field: Union[int, str, Component]) -> bool:
@@ -322,7 +329,7 @@ class Iter:
             return None
         comp = _resolve_component(self._world, self._ptr.field_id(idx))
         if isinstance(comp, Component):
-            return comp.create_view(raw)[0]
+            return comp.create_view(raw, guard_of(self._world.ptr))[0]
         return raw
 
     def field_id(self, field: Union[int, str, Component]) -> int:
@@ -429,7 +436,7 @@ class Query:
         return self._ptr.field_count()
 
     def iter(self, group_id: Optional[Union[int, Entity]] = None) -> Iter:
-        it = Iter(self._ptr.iter(), self._world, self._components)
+        it = Iter(self._ptr.iter(), self._world, self._components, owner=self)
         if group_id is not None:
             it.set_group(group_id)
         return it

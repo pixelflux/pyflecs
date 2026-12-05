@@ -69,6 +69,10 @@ namespace pyflecs {
             return mpIter->entities;
         }
 
+        const ecs_world_t* world_raw() const {
+            return mpIter->world;                                   // a stage inside systems; generation_of resolves it
+        }
+
         ecs_entity_t get_entity(size_t idx) const {
             return mpIter->entities[idx];
         }
