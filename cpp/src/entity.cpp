@@ -26,42 +26,43 @@
 
 using namespace pyflecs;
 
-entity::entity(ecs_world_t* world, const ecs_entity_t e) :
-    mpWorld(world),
-    mRaw(e)
-{
+entity::entity(ecs_world_t* world, const ecs_entity_t e)
+    : mpWorld(world), mRaw(e) {}
+
+entity::~entity() = default;
+
+bulk_entity_builder::bulk_entity_builder(ecs_world_t* pWorld, int32_t count)
+    : mpWorld(pWorld), mDesc{} {
+    mDesc.count = count;
 }
 
-entity::~entity()
-{
-
-}
-
-
-bulk_entity_builder::bulk_entity_builder(ecs_world_t* pWorld, int32_t count) : 
-    mpWorld(pWorld),
-    mDesc{}
-{
-
-}
-
-void bulk_entity_builder::add(ecs_id_t eid, void* data)
-{
-
+void bulk_entity_builder::add(ecs_id_t eid, void* data) {
+    if (mData.size() >= FLECS_ID_DESC_MAX) {
+        throw std::runtime_error("Exceeded maximum number of IDs in bulk_entity_builder.");
+    }
     mDesc.ids[mData.size()] = eid;
     mData.push_back(data);
 }
 
-std::vector<pyflecs::entity> bulk_entity_builder::build()
-{
-    mDesc.data = mData.data();
-    auto result = ecs_bulk_init(mpWorld, &mDesc);
-    if (result == nullptr)
-        throw std::runtime_error("Error on bulk creation with ID");
+void bulk_entity_builder::add_tag(ecs_id_t eid) {
+    add(eid, nullptr);
+}
+
+std::vector<ecs_entity_t> bulk_entity_builder::build_ids() {
+    mDesc.data = mData.empty() ? nullptr : mData.data();
+    const ecs_entity_t* result = ecs_bulk_init(mpWorld, &mDesc);
+    if (result == nullptr) {
+        throw std::runtime_error("Error on bulk entity creation.");
+    }
+    return std::vector<ecs_entity_t>(result, result + mDesc.count);
+}
+
+std::vector<pyflecs::entity> bulk_entity_builder::build() {
+    auto ids = build_ids();
     std::vector<pyflecs::entity> entities;
-    for (int32_t idx = 0; idx < mDesc.count; idx++)
-    {
-        entities.push_back(pyflecs::entity(mpWorld, result[idx]));
+    entities.reserve(ids.size());
+    for (ecs_entity_t eid : ids) {
+        entities.emplace_back(mpWorld, eid);
     }
     return entities;
 }

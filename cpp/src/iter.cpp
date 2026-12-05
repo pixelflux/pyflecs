@@ -20,23 +20,75 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#include "filter.hpp"
-#include <iostream>
+#include "iter.hpp"
 
 using namespace pyflecs;
 
-iter::iter(ecs_iter_t iter) :
-    mRaw(iter)
-{
+iter::iter(ecs_iter_t it)
+    : mOwned(it), mpIter(&mOwned), mOwning(true), mFinished(false) {}
 
+iter::iter(ecs_iter_t* borrowed)
+    : mpIter(borrowed), mOwning(false), mFinished(false) {}
+
+iter::~iter() {
+    fini();
 }
 
-bool iter::next()
-{
-    return ecs_iter_next(&mRaw);
+iter::iter(iter&& other) noexcept
+    : mOwned(other.mOwned),
+      mpIter(other.mOwning ? &mOwned : other.mpIter),
+      mOwning(other.mOwning),
+      mFinished(other.mFinished) {
+    other.mOwning = false;
+    other.mFinished = true;
+    other.mpIter = nullptr;
 }
 
-void* iter::get_term_data(entity& e, int32_t idx)
-{
-    return ecs_term_w_size(&mRaw, this->term_size(idx), idx);
+iter& iter::operator=(iter&& other) noexcept {
+    if (this != &other) {
+        fini();
+        mOwned = other.mOwned;
+        mOwning = other.mOwning;
+        mFinished = other.mFinished;
+        mpIter = mOwning ? &mOwned : other.mpIter;
+        other.mOwning = false;
+        other.mFinished = true;
+        other.mpIter = nullptr;
+    }
+    return *this;
+}
+
+bool iter::next() {
+    if (mFinished || mpIter == nullptr) {
+        return false;
+    }
+    bool has_next = ecs_iter_next(mpIter);
+    if (!has_next) {
+        mFinished = true;
+    }
+    return has_next;
+}
+
+void iter::fini() {
+    if (mOwning && !mFinished && mpIter != nullptr) {
+        ecs_iter_fini(mpIter);
+        mFinished = true;
+    }
+}
+
+void iter::skip() {
+    if (mpIter != nullptr) {
+        ecs_iter_skip(mpIter);
+    }
+}
+
+void* iter::get_field_data(int8_t idx) const {
+    if (mpIter == nullptr || !ecs_field_is_set(mpIter, idx)) {
+        return nullptr;
+    }
+    size_t sz = ecs_field_size(mpIter, idx);
+    if (sz == 0) {
+        return nullptr;
+    }
+    return ecs_field_w_size(mpIter, sz, idx);
 }

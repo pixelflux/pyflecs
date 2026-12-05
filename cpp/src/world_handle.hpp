@@ -23,33 +23,31 @@
 #pragma once
 
 #include "flecs.h"
-#include "entity.hpp"
-#include "iter.hpp"
-
-#include <vector>
-
+#include <memory>
 
 namespace pyflecs {
 
-    class filter final {
-    public:
-        filter(ecs_world_t* world, ecs_filter_t filter);
+    /**
+     * Owns the underlying ecs_world_t* so queries and other handles can safely
+     * check liveness via std::weak_ptr before calling cleanup functions.
+     */
+    struct world_handle final {
+        ecs_world_t* raw;
+        bool owns;
 
-        pyflecs::iter iter();
+        world_handle() : raw(ecs_init()), owns(true) {}
+        world_handle(ecs_world_t* stage, bool take_ownership)
+            : raw(stage), owns(take_ownership) {}
 
-        int32_t term_count() const
-        {
-            return mRaw.term_count;
+        ~world_handle() {
+            if (raw != nullptr && owns) {
+                ecs_fini(raw);
+                raw = nullptr;
+            }
         }
 
-        const ecs_term_t& terms(size_t idx) const
-        {
-            assert(idx < mRaw.term_count);
-            return mRaw.terms[idx];
-        }
-
-    private:
-        ecs_world_t* mpWorld;
-        ecs_filter_t mRaw;
+        world_handle(const world_handle&) = delete;
+        world_handle& operator=(const world_handle&) = delete;
     };
-}
+
+} // namespace pyflecs

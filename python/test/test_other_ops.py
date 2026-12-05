@@ -30,6 +30,11 @@ def test_prefab():
     position = world.component("Position", 'float32', 3)
     velocity = world.component("Velocity", 'float32', 3)
 
+    # In Flecs 4.x, OnInstantiate defaults to Copy; add (OnInstantiate, Inherit)
+    # to share prefab component data across instances.
+    position.add_pair(world.on_instantiate, world.inherit_trait)
+    velocity.add_pair(world.on_instantiate, world.inherit_trait)
+
     prefab.add(position)
     prefab.add(velocity)
 
@@ -50,6 +55,11 @@ def test_bulk_prefab():
     prefab = world.prefab()
     position = world.component("Position", 'float32', 3)
     velocity = world.component("Velocity", 'float32', 3)
+
+    # In Flecs 4.x, OnInstantiate defaults to Copy; add (OnInstantiate, Inherit)
+    # to share prefab component data across instances.
+    position.add_pair(world.on_instantiate, world.inherit_trait)
+    velocity.add_pair(world.on_instantiate, world.inherit_trait)
 
     prefab.set(position, np.array([1, 2, 3], dtype='float32'))
     prefab.set(velocity, np.array([4, 5, 6], dtype='float32'))
@@ -146,7 +156,7 @@ def test_hierarchy_cascade_simple():
     assert earth.path == 'Sun.Earth'
     assert moon.path == 'Sun.Earth.Moon'
 
-    expr = 'Position, ?Position(parent|cascade)'
+    expr = 'Position, ?Position(cascade)'
     query = world.query_builder(expr=expr, instanced=True).build()
 
     print(sun.type)
@@ -214,8 +224,8 @@ def test_hierarchy_cascade():
     assert earth.path == 'Sun.Earth'
     assert moon.path == 'Sun.Earth.Moon'
 
-    expr = '[in](Position,Local), [out](Position,World), ' \
-           '[in]?Position(parent|cascade,World)'
+    expr = '[in] (Position, Local), [out] (Position, World), ' \
+           '[in] ?Position(cascade, World)'
     query = world.query_builder(expr=expr, instanced=True).build()
 
     # Store the number of iterations

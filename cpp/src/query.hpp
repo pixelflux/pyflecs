@@ -23,37 +23,78 @@
 #pragma once
 
 #include "flecs.h"
+#include "world_handle.hpp"
 #include "entity.hpp"
 #include "iter.hpp"
-#include "filter.hpp"
 
+#include <memory>
+#include <stdexcept>
+#include <string>
 
 namespace pyflecs {
 
     class query final {
     public:
-        query(ecs_world_t* world, ecs_query_t* query);
-        pyflecs::iter iter();
+        query(std::weak_ptr<world_handle> handle, ecs_query_t* q);
+        ~query();
 
-        int32_t term_count() const
-        {
-            return filter()->term_count;
+        query(query&& other) noexcept;
+        query& operator=(query&& other) noexcept;
+        query(const query&) = delete;
+        query& operator=(const query&) = delete;
+
+        pyflecs::iter iter() const;
+
+        int8_t term_count() const {
+            return mpRaw->term_count;
         }
 
-        const ecs_term_t& terms(size_t idx) const
-        {
-            auto f = filter();
-            assert(idx < f->term_count);
-            return f->terms[idx];
+        int8_t field_count() const {
+            return mpRaw->field_count;
+        }
+
+        ecs_term_t term(int8_t idx) const {
+            if (idx < 0 || idx >= mpRaw->term_count) {
+                throw std::out_of_range("Term index out of range.");
+            }
+            return mpRaw->terms[idx];
+        }
+
+        ecs_query_count_t count() const {
+            return ecs_query_count(mpRaw);
+        }
+
+        bool is_true() const {
+            return ecs_query_is_true(mpRaw);
+        }
+
+        bool changed() const {
+            return ecs_query_changed(mpRaw);
+        }
+
+        std::string str() const {
+            char* s = ecs_query_str(mpRaw);
+            if (!s) return std::string();
+            std::string result(s);
+            ecs_os_free(s);
+            return result;
+        }
+
+        std::string plan() const {
+            char* s = ecs_query_plan(mpRaw);
+            if (!s) return std::string();
+            std::string result(s);
+            ecs_os_free(s);
+            return result;
+        }
+
+        ecs_query_t* raw() const {
+            return mpRaw;
         }
 
     private:
-        const ecs_filter_t* filter() const
-        {
-            return ecs_query_get_filter(mpRaw);
-        }
-
-        ecs_world_t* mpWorld;
-        ecs_query_t* mpRaw;
+        std::weak_ptr<world_handle> mHandle;
+        ecs_query_t* mpRaw{nullptr};
     };
-}
+
+} // namespace pyflecs

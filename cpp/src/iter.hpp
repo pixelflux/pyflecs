@@ -24,48 +24,135 @@
 
 #include "flecs.h"
 #include "entity.hpp"
+#include "table.hpp"
 
+#include <cstdint>
 
 namespace pyflecs {
 
+    /**
+     * Wraps ecs_iter_t. Can either own an iterator (returned by query::iter()
+     * or world::each_id()) or borrow a pointer (inside system/observer callbacks).
+     */
     class iter final {
     public:
-        iter(ecs_iter_t iter);
+        explicit iter(ecs_iter_t it);
+        explicit iter(ecs_iter_t* borrowed);
+        ~iter();
+
+        iter(iter&& other) noexcept;
+        iter& operator=(iter&& other) noexcept;
+        iter(const iter&) = delete;
+        iter& operator=(const iter&) = delete;
 
         bool next();
-        void* get_term_data(entity& e, int32_t idx);
-        int32_t count()
-        {
-            return mRaw.count;
+        void fini();
+        void skip();
+
+        void set_group(uint64_t group_id) {
+            ecs_iter_set_group(mpIter, group_id);
         }
 
-        ecs_entity_t get_entity(size_t idx)
-        {
-            return mRaw.entities[idx];
+        bool changed() {
+            return ecs_iter_changed(mpIter);
         }
 
-        int32_t term_count()
-        {
-            return mRaw.term_count;
+        int32_t count() const {
+            return mpIter->count;
         }
 
-        ecs_term_t term(size_t idx)
-        {
-            return mRaw.terms[idx];
+        int32_t offset() const {
+            return mpIter->offset;
         }
 
-        size_t term_size(size_t idx)
-        {
-            return ecs_term_size(&mRaw, idx);
+        const ecs_entity_t* entities_ptr() const {
+            return mpIter->entities;
         }
 
-        bool term_owned(size_t idx)
-        {
-            return ecs_term_is_owned(&mRaw, idx);
+        ecs_entity_t get_entity(size_t idx) const {
+            return mpIter->entities[idx];
+        }
+
+        int8_t field_count() const {
+            return mpIter->field_count;
+        }
+
+        size_t field_size(int8_t idx) const {
+            return ecs_field_size(mpIter, idx);
+        }
+
+        bool field_is_self(int8_t idx) const {
+            return ecs_field_is_self(mpIter, idx);
+        }
+
+        bool field_is_set(int8_t idx) const {
+            return ecs_field_is_set(mpIter, idx);
+        }
+
+        bool field_is_readonly(int8_t idx) const {
+            return ecs_field_is_readonly(mpIter, idx);
+        }
+
+        bool field_is_writeonly(int8_t idx) const {
+            return ecs_field_is_writeonly(mpIter, idx);
+        }
+
+        ecs_id_t field_id(int8_t idx) const {
+            return ecs_field_id(mpIter, idx);
+        }
+
+        ecs_entity_t field_src(int8_t idx) const {
+            return ecs_field_src(mpIter, idx);
+        }
+
+        void* get_field_data(int8_t idx) const;
+
+        bool field_is_sparse(int8_t idx) const {
+            return mpIter != nullptr && (mpIter->row_fields & (1llu << idx)) != 0;
+        }
+
+        void* get_field_at(int8_t idx, int32_t row) const {
+            if (mpIter == nullptr || !ecs_field_is_set(mpIter, idx)) {
+                return nullptr;
+            }
+            size_t sz = ecs_field_size(mpIter, idx);
+            if (sz == 0) return nullptr;
+            return ecs_field_at_w_size(mpIter, sz, idx, row);
+        }
+
+        float delta_time() const {
+            return mpIter->delta_time;
+        }
+
+        float delta_system_time() const {
+            return mpIter->delta_system_time;
+        }
+
+        ecs_entity_t event() const {
+            return mpIter->event;
+        }
+
+        ecs_id_t event_id() const {
+            return mpIter->event_id;
+        }
+
+        ecs_entity_t system() const {
+            return mpIter->system;
+        }
+
+        pyflecs::table table() const {
+            return pyflecs::table(mpIter->world, mpIter->table);
+        }
+
+        ecs_iter_t* raw() {
+            return mpIter;
         }
 
     private:
-        ecs_iter_t mRaw;
-
+        ecs_iter_t mOwned{};
+        ecs_iter_t* mpIter{nullptr};
+        bool mOwning{false};
+        bool mFinished{false};
     };
-}
+
+} // namespace pyflecs

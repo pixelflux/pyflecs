@@ -1,8 +1,14 @@
 .idea/
 .vscode/
 .vs/
+.venv/
+build/
+dist/
+wheelhouse/
 out/
 *.pyd
+*.so
 __pycache__/
+.pytest_cache/
 
 CMakeSettings.json

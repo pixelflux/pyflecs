@@ -24,15 +24,45 @@
 
 using namespace pyflecs;
 
+query::query(std::weak_ptr<world_handle> handle, ecs_query_t* q)
+    : mHandle(std::move(handle)), mpRaw(q) {}
 
-query::query(ecs_world_t* world, ecs_query_t* q) :
-    mpWorld(world),
-    mpRaw(q)
-{
-
+query::~query() {
+    if (mpRaw != nullptr) {
+        if (auto h = mHandle.lock()) {
+            if (h->raw != nullptr) {
+                ecs_query_fini(mpRaw);
+            }
+        }
+        mpRaw = nullptr;
+    }
 }
 
-pyflecs::iter query::iter()
-{
-    return pyflecs::iter(ecs_query_iter(mpWorld, mpRaw));
+query::query(query&& other) noexcept
+    : mHandle(std::move(other.mHandle)), mpRaw(other.mpRaw) {
+    other.mpRaw = nullptr;
+}
+
+query& query::operator=(query&& other) noexcept {
+    if (this != &other) {
+        if (mpRaw != nullptr) {
+            if (auto h = mHandle.lock()) {
+                if (h->raw != nullptr) {
+                    ecs_query_fini(mpRaw);
+                }
+            }
+        }
+        mHandle = std::move(other.mHandle);
+        mpRaw = other.mpRaw;
+        other.mpRaw = nullptr;
+    }
+    return *this;
+}
+
+pyflecs::iter query::iter() const {
+    auto h = mHandle.lock();
+    if (!h || h->raw == nullptr) {
+        throw std::runtime_error("Cannot iterate query after world has been destroyed.");
+    }
+    return pyflecs::iter(ecs_query_iter(h->raw, mpRaw));
 }
